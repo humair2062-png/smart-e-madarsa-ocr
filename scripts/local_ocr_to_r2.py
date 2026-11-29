@@ -198,6 +198,7 @@ def main():
     parser.add_argument("--max-pages", type=int, default=0, help="Max pages per book (0 = all)")
     parser.add_argument("--unicode-only", action="store_true", help="Only extract embedded Unicode PDFs")
     parser.add_argument("--limit", type=int, default=100, help="Max books to process when --books is omitted")
+    parser.add_argument("--offset", type=int, default=0, help="Skip first N remaining books (for parallel Colab/PC splits)")
     parser.add_argument("--workers", type=int, default=default_workers, help=f"Parallel Tesseract workers (default: {default_workers})")
     parser.add_argument("--dpi", type=int, default=150, help="Render DPI for Tesseract (default: 150)")
     parser.add_argument("--lang", default="urd+ara", help="Tesseract languages (default: urd+ara)")
@@ -233,7 +234,7 @@ def main():
         candidates = [b for b in books if str(b.get("id")) not in existing_ids]
         if not args.no_priority:
             candidates.sort(key=lambda b: PRIORITY_CATEGORIES.get(b.get("category", ""), 99))
-        targets = candidates[:args.limit]
+        targets = candidates[args.offset : args.offset + args.limit]
 
     print(f"Queued {len(targets)} books for processing...", flush=True)
     ok = 0
