@@ -157,10 +157,13 @@ def process_book(
 
         ocr_hits = 0
         if to_ocr:
+            print(f"  OCR'ing {len(to_ocr)}/{total} pages with {workers} workers...", flush=True)
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = {pool.submit(ocr_png_bytes, png, lang): pnum for pnum, png in to_ocr}
+                done_cnt = 0
                 for fut in as_completed(futures):
                     pnum = futures[fut]
+                    done_cnt += 1
                     try:
                         ocr_txt = fut.result()
                         if len(ARABIC_URDU_LETTER_RE.findall(ocr_txt)) >= 15:
@@ -168,6 +171,8 @@ def process_book(
                             pages_map[pnum] = ocr_txt
                     except Exception:
                         pass
+                    if done_cnt % 10 == 0 or done_cnt == len(to_ocr):
+                        print(f"    ... {done_cnt}/{len(to_ocr)} pages ({time.time() - t0:.0f}s)", flush=True)
 
         if not pages_map:
             print(f"No extractable text for #{bid} ({title[:40]})", flush=True)
