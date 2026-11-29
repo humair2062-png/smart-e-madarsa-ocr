@@ -204,6 +204,8 @@ def main():
     parser.add_argument("--unicode-only", action="store_true", help="Only extract embedded Unicode PDFs")
     parser.add_argument("--limit", type=int, default=100, help="Max books to process when --books is omitted")
     parser.add_argument("--offset", type=int, default=0, help="Skip first N remaining books (for parallel Colab/PC splits)")
+    parser.add_argument("--start-idx", type=int, default=None, help="Fixed start index in full catalog (never shifts)")
+    parser.add_argument("--end-idx", type=int, default=None, help="Fixed end index in full catalog (exclusive)")
     parser.add_argument("--workers", type=int, default=default_workers, help=f"Parallel Tesseract workers (default: {default_workers})")
     parser.add_argument("--dpi", type=int, default=150, help="Render DPI for Tesseract (default: 150)")
     parser.add_argument("--lang", default="urd+ara", help="Tesseract languages (default: urd+ara)")
@@ -235,6 +237,13 @@ def main():
 
     if args.books:
         targets = [by_id[str(bid)] for bid in args.books if str(bid) in by_id]
+    elif args.start_idx is not None or args.end_idx is not None:
+        ordered = list(books)
+        if not args.no_priority:
+            ordered.sort(key=lambda b: PRIORITY_CATEGORIES.get(b.get("category", ""), 99))
+        s_idx = args.start_idx or 0
+        e_idx = args.end_idx if args.end_idx is not None else len(ordered)
+        targets = [b for b in ordered[s_idx:e_idx] if str(b.get("id")) not in existing_ids]
     else:
         candidates = [b for b in books if str(b.get("id")) not in existing_ids]
         if not args.no_priority:
