@@ -5,16 +5,29 @@ on:
     # Runs every 6 hours automatically in the cloud
     - cron: '0 */6 * * *'
   workflow_dispatch:
-    inputs:
-      limit:
-        description: 'Number of books to OCR in this run'
-        required: false
-        default: '40'
 
 jobs:
   ocr-batch:
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            start_idx: 0
+            end_idx: 1500
+          - shard: 2
+            start_idx: 1500
+            end_idx: 3000
+          - shard: 3
+            start_idx: 3000
+            end_idx: 4500
+          - shard: 4
+            start_idx: 4500
+            end_idx: 6000
+
+    name: "OCR Shard ${{ matrix.shard }} (${{ matrix.start_idx }}-${{ matrix.end_idx }})"
 
     steps:
       - name: Checkout repository
@@ -34,12 +47,11 @@ jobs:
         run: |
           pip install --no-cache-dir pymupdf pillow boto3 requests pytesseract
 
-      - name: Run Parallel Local OCR to R2
+      - name: Run Parallel Local OCR to R2 (Shard ${{ matrix.shard }})
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
         run: |
-          LIMIT="${{ github.event.inputs.limit || '40' }}"
-          python scripts/local_ocr_to_r2.py --limit "$LIMIT" --workers 4 --dpi 150
+          python scripts/local_ocr_to_r2.py --start-idx ${{ matrix.start_idx }} --end-idx ${{ matrix.end_idx }} --workers 4 --dpi 150
