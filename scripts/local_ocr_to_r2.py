@@ -123,6 +123,8 @@ def process_book(
     workers: int,
     dpi: int,
     lang: str,
+    max_book_pages: int = 500,
+    book_timeout: int = 1800,
 ) -> bool:
     bid = str(book.get("id", "")).strip()
     title = (book.get("title") or "").strip()
@@ -140,6 +142,9 @@ def process_book(
         to_ocr: list[tuple[int, bytes]] = []
         unicode_hits = 0
         try:
+            if max_book_pages > 0 and len(doc) > max_book_pages:
+                print(f"  Skipping #{bid}: {len(doc)} pages > {max_book_pages} fast-pass limit", flush=True)
+                return False
             total = min(len(doc), max_pages) if max_pages > 0 else len(doc)
             for idx in range(total):
                 p = doc[idx]
@@ -156,12 +161,18 @@ def process_book(
             doc.close()
 
         ocr_hits = 0
+        timed_out = False
         if to_ocr:
             print(f"  OCR'ing {len(to_ocr)}/{total} pages with {workers} workers...", flush=True)
-            with ThreadPoolExecutor(max_workers=workers) as pool:
+            pool = ThreadPoolExecutor(max_workers=workers)
+            try:
                 futures = {pool.submit(ocr_png_bytes, png, lang): pnum for pnum, png in to_ocr}
                 done_cnt = 0
                 for fut in as_completed(futures):
+                    if book_timeout > 0 and (time.time() - t0) > book_timeout:
+                        timed_out = True
+                        print(f"  Timeout ({book_timeout}s) on #{bid} at {done_cnt}/{len(to_ocr)} pages; skipping to next book", flush=True)
+                        break
                     pnum = futures[fut]
                     done_cnt += 1
                     try:
@@ -173,6 +184,11 @@ def process_book(
                         pass
                     if done_cnt % 10 == 0 or done_cnt == len(to_ocr):
                         print(f"    ... {done_cnt}/{len(to_ocr)} pages ({time.time() - t0:.0f}s)", flush=True)
+            finally:
+                pool.shutdown(wait=not timed_out, cancel_futures=timed_out)
+
+        if timed_out:
+            return False
 
         if not pages_map:
             print(f"No extractable text for #{bid} ({title[:40]})", flush=True)
@@ -211,6 +227,8 @@ def main():
     parser.add_argument("--lang", default="urd+ara", help="Tesseract languages (default: urd+ara)")
     parser.add_argument("--force", action="store_true", help="Re-process books already in R2 texts/")
     parser.add_argument("--no-priority", action="store_true", help="Keep original metadata order instead of Dars-e-Nizami priority")
+    parser.add_argument("--max-book-pages", type=int, default=500, help="Skip books larger than N pages in fast pass (0 = no limit)")
+    parser.add_argument("--book-timeout", type=int, default=1800, help="Max seconds per book before skipping (default: 1800)")
     args = parser.parse_args()
 
     tess = find_tesseract()
@@ -240,14 +258,14 @@ def main():
     elif args.start_idx is not None or args.end_idx is not None:
         ordered = list(books)
         if not args.no_priority:
-            ordered.sort(key=lambda b: PRIORITY_CATEGORIES.get(b.get("category", ""), 99))
+            ordered.sort(key=lambda b: (PRIORITY_CATEGORIES.get(b.get("category", ""), 99), float(b.get("size_mb") or 999)))
         s_idx = args.start_idx or 0
         e_idx = args.end_idx if args.end_idx is not None else len(ordered)
         targets = [b for b in ordered[s_idx:e_idx] if str(b.get("id")) not in existing_ids]
     else:
         candidates = [b for b in books if str(b.get("id")) not in existing_ids]
         if not args.no_priority:
-            candidates.sort(key=lambda b: PRIORITY_CATEGORIES.get(b.get("category", ""), 99))
+            candidates.sort(key=lambda b: (PRIORITY_CATEGORIES.get(b.get("category", ""), 99), float(b.get("size_mb") or 999)))
         targets = candidates[args.offset : args.offset + args.limit]
 
     print(f"Queued {len(targets)} books for processing...", flush=True)
@@ -258,6 +276,7 @@ def main():
             b, s3, cfg["bucket"], r2_keys,
             args.max_pages, args.unicode_only, tess,
             args.workers, args.dpi, args.lang,
+            args.max_book_pages, args.book_timeout,
         ):
             ok += 1
 
