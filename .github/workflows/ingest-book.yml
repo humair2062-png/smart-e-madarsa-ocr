@@ -1,0 +1,42 @@
+name: On-Demand Auto-Ingest Book (PDF + Text to R2)
+
+on:
+  repository_dispatch:
+    types: [ingest-book]
+  workflow_dispatch:
+    inputs:
+      book_json:
+        description: 'Book JSON payload to ingest'
+        required: true
+
+jobs:
+  ingest-book:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Tesseract OCR (Urdu + Arabic)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-urd tesseract-ocr-ara
+
+      - name: Install Python dependencies
+        run: |
+          pip install --no-cache-dir pymupdf pillow boto3 requests pytesseract
+
+      - name: Ingest Book PDF + Text to Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          INGEST_BOOK_JSON: ${{ github.event.client_payload.book != null && toJson(github.event.client_payload.book) || github.event.inputs.book_json }}
+        run: |
+          python scripts/ingest_single_book_to_r2.py
