@@ -126,13 +126,26 @@ def main():
         book["has_text"] = True
         print(f"Uploaded extracted text JSON to R2: {text_key}")
 
-        # 4. Update books_metadata.json on R2
+        # 4. Update books_metadata.json on R2 (fallback to live site catalog if R2 doesn't have it yet)
+        catalog = None
         try:
             obj = s3.get_object(Bucket=bucket, Key="books_metadata.json")
             catalog = json.loads(obj["Body"].read().decode("utf-8"))
         except Exception:
-            with open("books_metadata.json", "r", encoding="utf-8") as f:
-                catalog = json.load(f)
+            try:
+                live_meta_url = os.environ.get(
+                    "LIVE_METADATA_URL",
+                    "https://smart-e-madrasa.pakdigitalz.com/books_metadata.json",
+                )
+                r = requests.get(live_meta_url, timeout=60)
+                r.raise_for_status()
+                catalog = r.json()
+            except Exception:
+                if os.path.exists("books_metadata.json"):
+                    with open("books_metadata.json", "r", encoding="utf-8") as f:
+                        catalog = json.load(f)
+                else:
+                    catalog = []
 
         catalog = [
             b
